@@ -44,6 +44,8 @@ graph TD;
 
 ## 4. One challenge and how I solved it
 
-**Challenge:** In my first run, the local document tool found several good passages, but the answer showed only one. The cause was my de-duplication: I identified evidence by URL, and all passages from the same file share one path (`docs/langgraph_overview.md`), so valid passages were thrown away as "duplicates".
+Challenge: When I tested the question "What is a firewall?", the answer was not good. The first source was the "Great Firewall" article, not the network security one. The agent also printed a raw "may refer to" list, which is a disambiguation page (a Wikipedia page that only lists other pages). When I asked "Summarize that in simple words", the summary was even longer than the first answer.
 
-**Solution:** I used a better identity for each item: the URL plus the start of the passage text (`_ident` in `nodes.py`). I also saw a second problem in the same run: the word "persist" did not match "persistence", so the best passage ranked low. I added a simple 6-letter prefix match in the retrieval score. After both fixes the correct passage ranked first. The behaviour is now covered by tests in `tests/test_agent.py`.
+Solution: I fixed two things, First, in tools.py, the Wikipedia tool now skips pages whose text contains "may refer to". Second, in nodes.py, the answer now uses one short sentence per source, chosen by how well it matches the topic. This made the summary shorter than the first answer
+
+Not solved: The ranking of Wikipedia search is still not under my control, so the first result can sometimes be a wrong article. Also, in rule-based mode the agent can only shorten text, not rewrite it in simpler words. An LLM would do this better, so I list it in the improvements section.

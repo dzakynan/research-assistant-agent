@@ -1,7 +1,9 @@
-"""Builds and compiles the LangGraph.
+"""Builds the LangGraph.
 
-    START -> planner --(research)--------> researcher -> evaluator --(enough)--> responder -> END
-                 \\--(answer_from_memory)------------------^   \\--(need more, max 2 rounds)--> researcher
+START -> planner -> researcher -> evaluator -> responder -> END
+          |             ^            |
+          |             +------------+   (not enough evidence, max 2 rounds)
+          +--> responder               (follow-up question: answer from memory)
 """
 from langgraph.graph import END, START, StateGraph
 
@@ -26,5 +28,5 @@ def build_graph(checkpointer=None):
                             {"researcher": "researcher", "responder": "responder"})
     g.add_edge("responder", END)
 
-    # The checkpointer saves the state after every node -> memory across turns/restarts.
+    # the checkpointer is what gives the agent memory between turns
     return g.compile(checkpointer=checkpointer)

@@ -1,15 +1,12 @@
-"""Optional LLM. The agent works WITHOUT a key (rule-based fallback), and gets
-smarter planning and answers when a key is set.
+"""Optional LLM. Without an API key the agent uses its simple rule-based fallback.
 
-Set ONE of these in your environment (or in a .env file):
-  ANTHROPIC_API_KEY   (optional: ANTHROPIC_MODEL)
-  OPENAI_API_KEY      (optional: OPENAI_MODEL)
+Set one of ANTHROPIC_API_KEY or OPENAI_API_KEY (see .env.example).
 """
 import os
 
 
 def get_llm():
-    """Return a LangChain chat model, or None if no API key is configured."""
+    """Return a chat model if a key is set, otherwise None."""
     if os.getenv("ANTHROPIC_API_KEY"):
         from langchain_anthropic import ChatAnthropic
         return ChatAnthropic(model=os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-5"), temperature=0)

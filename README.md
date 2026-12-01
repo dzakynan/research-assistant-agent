@@ -1,91 +1,82 @@
 # Research Assistant Agent (LangGraph)
 
-A small research agent built with **LangGraph**. You give it a topic or question. It plans, calls tools, checks its evidence, and answers **with sources**. It remembers the conversation across turns, even after you restart the program.
+A small research agent built with LangGraph. You ask a question, it plans, calls tools, checks if it found enough, and answers with sources. It remembers the conversation, even after you close the program.
 
-It runs **without any API key** (rule-based mode). If you set an LLM key, the planner and responder use the LLM instead (LLM mode).
+It works without an API key (simple rule-based mode). With an Anthropic or OpenAI key, the planner and the answer writer use an LLM instead.
 
-## What it does (pre-task checklist)
-
-| Requirement | Where |
-|---|---|
-| Takes a research topic as input | `main.py` (chat or `--ask`) |
-| At least 2 tools | `wikipedia_search` (live web) and `local_docs_search` (document retrieval) in `agent/tools.py` |
-| Multi-turn conversation state | `messages`, `knowledge`, `research_log` in `agent/state.py` |
-| Provides sources | Source list is built from real tool results in `responder_node` (never written by the LLM) |
-| 3+ nodes | `planner`, `researcher`, `evaluator`, `responder` (`agent/nodes.py`) |
-| Conditional edges | `route_after_planner` and `route_after_evaluator` |
-| State persistence | SQLite checkpointer, keyed by `thread_id` (`main.py`) |
-| Error handling | Tool errors are caught, retried once, recorded in state, and the answer says so (`run_tool`) |
-| Function calling | Planner outputs tool calls by name; `run_tool` executes them from a registry |
-
-## Graph
+## How it works
 
 ```mermaid
 graph TD;
     START([start]) --> planner
-    planner -. "decision = research" .-> researcher
-    planner -. "decision = answer_from_memory" .-> responder
+    planner -. "research" .-> researcher
+    planner -. "answer_from_memory" .-> responder
     researcher --> evaluator
     evaluator -. "not enough evidence (max 2 rounds)" .-> researcher
-    evaluator -. "enough, or out of rounds" .-> responder
+    evaluator -. "enough" .-> responder
     responder --> END([end])
 ```
 
+- **planner**: decides to research or to answer from memory, and picks the tool calls.
+- **researcher**: runs the tools (`wikipedia_search`, `local_docs_search`). Tool errors are caught and saved in the state.
+- **evaluator**: checks if there are at least 2 pieces of evidence. If not, it tries again with broader queries.
+- **responder**: writes the answer and the numbered source list.
+
+State is saved to a SQLite file after every node, per `thread_id`. Using the same `--thread` name again loads the old conversation.
+
 ## Setup
 
-Requires Python 3.10+.
+Needs Python 3.10+.
 
 ```bash
 git clone https://github.com/dzakynan/research-assistant-agent.git
 cd research-assistant-agent
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Optional: LLM mode
-```bash
-pip install langchain-anthropic        # or: pip install langchain-openai
-cp .env.example .env                   # then put ONE key in .env
-```
+Optional, for LLM mode: `pip install langchain-anthropic` (or `langchain-openai`), then copy `.env.example` to `.env` and add one key.
 
 ## Run
 
 ```bash
-python main.py --thread demo            # interactive chat
-python main.py --thread demo --ask "What is LangGraph and how does it manage state?"
-python main.py --mermaid                # print the graph diagram
-pytest -q                               # run tests (offline)
+python main.py --thread demo                 # chat (type /state to see saved state, /quit to exit)
+python main.py --thread demo --ask "What is enterprise resource planning?"
+python main.py --mermaid                     # print the graph diagram
+pytest -q                                    # tests, no internet needed
 ```
 
-In chat: `/state` shows saved state, `/new` starts a new thread, `/quit` exits.
+## Demo
 
-## Demo script (what to show in the video)
-
-Run each command as a **separate process** to prove state is saved on disk:
+Each command below is a separate run, so the memory comes from the saved file, not from the running program:
 
 ```bash
-python main.py --thread demo --ask "What is LangGraph and how does it manage state?"   # multi-step: plan -> tools -> evaluate -> answer
-python main.py --thread demo --ask "How does it persist memory between runs?"         # "it" is resolved from the previous turn
-python main.py --thread demo --ask "Summarize that in simple words"                   # answered from memory, researcher skipped
-python main.py --thread demo                                                          # then type /state to see saved state
-SIMULATE_WEB_FAILURE=1 python main.py --thread err --ask "What is RAG?"               # error case handled gracefully
+python main.py --thread demo --ask "What is enterprise resource planning?"
+python main.py --thread demo --ask "How does it relate to WMS and MES?"
+python main.py --thread demo --ask "Summarize that in simple words"
+SIMULATE_WEB_FAILURE=1 python main.py --thread err --ask "What is RAG?"
 ```
 
-## Project structure
+The last one fakes a web failure. The agent still answers from the local notes and says that a tool failed.
+
+## Files
 
 ```
-agent/state.py    shared state (TypedDict)
-agent/tools.py    2 tools + safe tool runner
-agent/nodes.py    planner, researcher, evaluator, responder + routing functions
-agent/graph.py    builds the StateGraph
-agent/llm.py      optional LLM (Anthropic or OpenAI)
-docs/             small local knowledge base for the document tool
-main.py           CLI with live node trace and SQLite persistence
-tests/            offline tests (web tool failure, persistence, loop limit)
-WRITEUP.md        architecture, trade-offs, improvements, one challenge
+agent/state.py    the shared state
+agent/tools.py    the two tools and the safe tool runner
+agent/nodes.py    the four nodes and the routing functions
+agent/graph.py    connects the nodes
+agent/llm.py      optional LLM
+docs/             local notes used by the document search tool
+main.py           terminal chat
+tests/            offline tests
+WRITEUP.md        design notes
 ```
 
-## Notes
-- `wikipedia_search` needs internet access. If it is blocked, the agent still answers from local docs and says that a tool failed.
-- Default LLM model names are in `agent/llm.py`; change them with `ANTHROPIC_MODEL` / `OPENAI_MODEL` if your account uses other models.
+## Known limits
+
+- In rule-based mode, "summarize" only shortens the sources. It cannot rewrite them in simpler words (LLM mode can).
+- Wikipedia search ranking is not always what you want (for example "firewall" can return the Great Firewall first).
+- Wikipedia needs internet. If it is blocked, the agent uses the local notes only.
+- Default model names are in `agent/llm.py`. Change them with `ANTHROPIC_MODEL` or `OPENAI_MODEL` if needed.
